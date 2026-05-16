@@ -1,0 +1,2 @@
+def propose() -> list:
+    return []

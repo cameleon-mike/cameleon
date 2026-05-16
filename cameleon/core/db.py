@@ -1,6 +1,8 @@
 import json
 import os
+import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 import aiosqlite
@@ -10,7 +12,7 @@ from cameleon.core.models import ApprovalCard, Run
 
 load_dotenv()
 
-_MIGRATION = Path(__file__).parent.parent / "migrations" / "001_init.sql"
+_MIGRATIONS_DIR = Path(__file__).parent.parent / "migrations"
 
 
 def _db_path() -> str:
@@ -26,10 +28,11 @@ async def get_conn():
 
 
 async def init_db() -> None:
-    sql = _MIGRATION.read_text().strip()
     async with get_conn() as conn:
-        if sql:
-            await conn.executescript(sql)
+        for path in sorted(_MIGRATIONS_DIR.glob("*.sql")):
+            sql = path.read_text().strip()
+            if sql:
+                await conn.executescript(sql)
 
 
 async def save_run(run: Run) -> None:
@@ -133,3 +136,61 @@ async def resolve_card(card_id, resolution: str) -> None:
             (resolution, str(card_id)),
         )
         await conn.commit()
+
+
+async def save_config_snapshot(
+    change_summary: str,
+    triggered_by: str,
+    routing_state: str,
+    pinned: int = 0,
+) -> str:
+    snapshot_id = str(uuid.uuid4())
+    ts = datetime.now(timezone.utc).isoformat()
+    async with get_conn() as conn:
+        await conn.execute(
+            """
+            INSERT INTO config_versions (id, ts, change_summary, triggered_by, routing_state, pinned)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (snapshot_id, ts, change_summary, triggered_by, routing_state, pinned),
+        )
+        await conn.execute(
+            """
+            DELETE FROM config_versions
+            WHERE pinned = 0
+              AND id NOT IN (
+                SELECT id FROM config_versions
+                WHERE pinned = 0
+                ORDER BY ts DESC
+                LIMIT 5
+              )
+            """
+        )
+        await conn.commit()
+    return snapshot_id
+
+
+async def list_config_snapshots(limit: int = 5) -> dict:
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT * FROM config_versions WHERE pinned = 0 ORDER BY ts DESC LIMIT ?",
+            (limit,),
+        ) as cursor:
+            unpinned = [dict(row) for row in await cursor.fetchall()]
+        async with conn.execute(
+            "SELECT * FROM config_versions WHERE pinned = 1 ORDER BY ts DESC",
+        ) as cursor:
+            pinned = [dict(row) for row in await cursor.fetchall()]
+    return {"unpinned": unpinned, "pinned": pinned}
+
+
+async def restore_config_snapshot(snapshot_id: str) -> str:
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT routing_state FROM config_versions WHERE id = ?",
+            (snapshot_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+    if row is None:
+        raise ValueError(f"Snapshot {snapshot_id} not found")
+    return row["routing_state"]

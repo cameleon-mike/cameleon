@@ -24,5 +24,6 @@ async def clean_tables():
         await conn.execute("DELETE FROM cards")
         await conn.execute("DELETE FROM runs")
         await conn.execute("DELETE FROM templates")
+        await conn.execute("DELETE FROM config_versions")
         await conn.commit()
     yield
