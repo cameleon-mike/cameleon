@@ -1,2 +1,12 @@
-# cameleon
-a.i command center
+# Cameleon
+
+A.I. command center.
+
+## How to run
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+pytest
+```
