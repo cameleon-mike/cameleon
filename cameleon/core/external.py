@@ -1,5 +1,6 @@
 import inspect
 import time
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,12 +10,16 @@ CALL_LOG: list[dict] = []
 
 _console = Console()
 
+# D3 light win (a): thread run_id into every external call log entry.
+# Set by orchestrator.run_task via contextvar — works correctly with asyncio tasks.
+current_run_id: ContextVar[str | None] = ContextVar("current_run_id", default=None)
+
 
 async def external_call(
     kind: str, fn, *args, meta: dict | None = None, **kwargs
 ) -> Any:
     """Single gate for every out-of-process call (LLM, future APIs).
-    Logs: kind, elapsed_ms, ok/err. Returns fn's result. Re-raises on error after logging."""
+    Logs: kind, elapsed_ms, ok/err, run_id. Returns fn's result. Re-raises on error after logging."""
     start = time.perf_counter()
     ok = False
     error_str: str | None = None
@@ -36,6 +41,7 @@ async def external_call(
             "elapsed_ms": elapsed_ms,
             "ok": ok,
             "error": error_str,
+            "run_id": current_run_id.get(None),  # light win (a) — None if called outside a run
         }
         if meta is not None:
             entry["meta"] = meta

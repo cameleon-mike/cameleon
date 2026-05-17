@@ -49,3 +49,29 @@ def test_two_task_specs_have_different_ids():
 def test_task_spec_empty_goal_is_valid():
     t = TaskSpec(goal="")
     assert t.goal == ""
+
+
+def test_task_spec_expected_default_is_none():
+    t = TaskSpec(goal="foo")
+    assert t.expected is None  # D6 — inactive forward-compat field
+
+
+def test_stage_result_reasoning_default_is_empty():
+    s = StageResult(stage="intake", status="pass")
+    assert s.reasoning == ""  # D8 — inactive forward-compat field
+
+
+def test_stage_result_schema_version_default_is_one():
+    s = StageResult(stage="intake", status="pass")
+    assert s.schema_version == 1  # light win c
+
+
+def test_stage_result_ts_is_timezone_aware():
+    from datetime import timezone as tz
+    s = StageResult(stage="intake", status="pass")
+    assert s.ts.tzinfo is not None  # light win b — absolute UTC timestamp, not naive
+
+
+def test_stage_result_needs_clarification_is_valid_status():
+    s = StageResult(stage="bridge", status="needs_clarification")  # D7 — declared, not yet emitted
+    assert s.status == "needs_clarification"

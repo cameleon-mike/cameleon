@@ -194,3 +194,22 @@ async def restore_config_snapshot(snapshot_id: str) -> str:
     if row is None:
         raise ValueError(f"Snapshot {snapshot_id} not found")
     return row["routing_state"]
+
+
+async def list_recent_runs(limit: int = 10) -> list[dict]:
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT id, task, final_status, started_at FROM runs ORDER BY started_at DESC LIMIT ?",
+            (limit,),
+        ) as cursor:
+            rows = await cursor.fetchall()
+    result = []
+    for row in rows:
+        task = json.loads(row["task"])
+        result.append({
+            "id": str(row["id"])[:8],
+            "goal": task.get("goal", ""),
+            "final_status": row["final_status"],
+            "started_at": row["started_at"],
+        })
+    return result

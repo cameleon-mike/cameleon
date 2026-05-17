@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -30,15 +30,19 @@ class TaskSpec(BaseModel):
     tools_hint: list[str] = []
     output_schema_name: str | None = None
     budget: Budget = Field(default_factory=Budget)
+    expected: str | dict | None = None  # D6 — forward compat; inactive until L2 Review
 
 
 class StageResult(BaseModel):
     stage: str
-    status: Literal["pass", "fail", "skip", "retry"]
+    status: Literal["pass", "fail", "skip", "retry", "needs_clarification"]  # D7: needs_clarification declared, not yet emitted
     output: dict[str, Any] = {}
     logs: list[str] = []
     cost_eur: float = 0.0
     elapsed_ms: int = 0
+    ts: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  # light win b — absolute UTC timestamp
+    schema_version: int = 1             # light win c
+    reasoning: str = ""                 # D8 — forward compat; inactive until L2
     error: str | None = None
 
 
