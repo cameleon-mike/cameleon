@@ -3,8 +3,8 @@ import cameleon  # noqa: F401 — ensures tools.examples is imported and tools a
 from cameleon.core.registry import get_tool, list_tools, tool_manifest
 
 
-def test_three_tools_registered():
-    assert len(list_tools()) == 3
+def test_four_tools_registered():
+    assert len(list_tools()) == 4
 
 
 def test_get_tool_hit_and_miss():
