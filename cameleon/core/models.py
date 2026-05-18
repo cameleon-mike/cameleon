@@ -61,6 +61,19 @@ class Action(BaseModel):
     payload: dict[str, Any] = {}
 
 
+class AxisVerdict(BaseModel):
+    value: bool
+    justification: str
+
+
+class ReviewScorecard(BaseModel):
+    is_true: AxisVerdict
+    is_correct: AxisVerdict
+    meets_expected: AxisVerdict
+    is_possible: AxisVerdict
+    needs_clarification: str | None = None
+
+
 class ApprovalCard(BaseModel):
     id: UUID = Field(default_factory=uuid4)
     run_id: UUID

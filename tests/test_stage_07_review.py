@@ -1,18 +1,23 @@
 """
-Tests for _07_review.py — L2 four-branch judge.
+Tests for _07_review.py — L2 four-branch behavioural intent, now expressed through
+the 4-axis Scorecard wired at L2.1.5.3.
 
 B1: sandbox.ok=False → fail, no LLM call, no API key needed
 B2: sandbox.ok=True, expected=None, vague goal → needs_clarification (mock judge, no key)
 B3: output satisfies specified expected → pass (real call, skip if no key)
 B4: bridge code missing a cost term → fail, reasoning names flaw (real call, skip if no key)
+
+Mocked B2 tests return a ReviewScorecard (the new LLM schema) instead of the removed
+ReviewVerdict. Derived status comes from derive_review_status(); reasoning is the
+concatenation of the 4 axis justifications (locked Q2 — backward compat).
 """
 import os
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from cameleon.core.models import TaskSpec
-from cameleon.stages._07_review import ReviewVerdict, run
+from cameleon.core.models import AxisVerdict, ReviewScorecard, TaskSpec
+from cameleon.stages._07_review import run
 
 requires_key = pytest.mark.skipif(
     not os.getenv("ANTHROPIC_API_KEY"),
@@ -40,6 +45,22 @@ def _make_state(
     }
 
 
+def _scorecard_needs_clarification(message: str, axis_text: str = "ok") -> ReviewScorecard:
+    """Helper: build a scorecard where the LLM signals needs_clarification.
+
+    The 4 axes are filled with provisional True values per the system prompt — the
+    Python derivation short-circuits to needs_clarification regardless of axis values
+    when the needs_clarification field is non-null.
+    """
+    return ReviewScorecard(
+        is_true=AxisVerdict(value=True, justification=axis_text),
+        is_correct=AxisVerdict(value=True, justification=axis_text),
+        meets_expected=AxisVerdict(value=True, justification=axis_text),
+        is_possible=AxisVerdict(value=True, justification=axis_text),
+        needs_clarification=message,
+    )
+
+
 # ── Branch 1: sandbox.ok=False → fast fail, no LLM ──────────────────────────
 
 async def test_b1_sandbox_fail_returns_fail_status():
@@ -65,7 +86,8 @@ async def test_b1_sandbox_fail_makes_no_llm_call():
 # ── Branch 2: sandbox.ok=True, no expected, vague goal → needs_clarification ──
 
 async def test_b2_vague_goal_no_expected_needs_clarification():
-    """Judge (mocked) returns needs_clarification; state must propagate it."""
+    """Judge (mocked) emits needs_clarification on the scorecard; derive_review_status
+    short-circuits to "needs_clarification" and state propagates it."""
     state = _make_state(
         sandbox_ok=True,
         goal="Is 450 a good price?",
@@ -73,32 +95,48 @@ async def test_b2_vague_goal_no_expected_needs_clarification():
         sandbox_output="{'verdict': 'BUY'}",
         bridge_code="result = something(450)",
     )
-    mock_verdict = ReviewVerdict(
-        status="needs_clarification",
-        reasoning="No asset or reference price specified; cannot derive a verifiable criterion.",
+    mock_scorecard = _scorecard_needs_clarification(
+        "No asset or reference price specified; cannot derive a verifiable criterion."
     )
-    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_verdict)):
+    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_scorecard)):
         result = await run(state)
     assert result["review"]["status"] == "needs_clarification"
 
 
 async def test_b2_reasoning_is_propagated():
+    """The mocked judge returns its 'missing benchmark' explanation as the is_true axis
+    justification; the concatenated reasoning must contain that text."""
     state = _make_state(sandbox_ok=True, goal="vague?", expected=None, sandbox_output="x")
-    mock_verdict = ReviewVerdict(
-        status="needs_clarification",
-        reasoning="Missing specific asset and price benchmark.",
+    mock_scorecard = ReviewScorecard(
+        is_true=AxisVerdict(value=True, justification="Missing specific asset and price benchmark."),
+        is_correct=AxisVerdict(value=True, justification=""),
+        meets_expected=AxisVerdict(value=True, justification=""),
+        is_possible=AxisVerdict(value=True, justification=""),
+        needs_clarification="Missing specific asset and price benchmark.",
     )
-    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_verdict)):
+    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_scorecard)):
         result = await run(state)
-    assert result["review"]["reasoning"] == "Missing specific asset and price benchmark."
+    assert "Missing specific asset and price benchmark." in result["review"]["reasoning"]
 
 
 async def test_b2_maturity_flag_is_l2():
     state = _make_state(sandbox_ok=True, goal="vague?", expected=None)
-    mock_verdict = ReviewVerdict(status="needs_clarification", reasoning="...")
-    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_verdict)):
+    mock_scorecard = _scorecard_needs_clarification("...")
+    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_scorecard)):
         result = await run(state)
     assert result["review"]["maturity"] == "L2"
+
+
+async def test_b2_scorecard_is_attached_to_state():
+    """L2.1.5.3 contract: state['review']['scorecard'] holds the full scorecard dict."""
+    state = _make_state(sandbox_ok=True, goal="vague?", expected=None)
+    mock_scorecard = _scorecard_needs_clarification("missing inputs", axis_text="provisional")
+    with patch("cameleon.stages._07_review.external_call", new=AsyncMock(return_value=mock_scorecard)):
+        result = await run(state)
+    sc = result["review"]["scorecard"]
+    assert sc["is_true"]["value"] is True
+    assert sc["is_true"]["justification"] == "provisional"
+    assert sc["needs_clarification"] == "missing inputs"
 
 
 # ── Branch 3: output satisfies expected → pass (real LLM call) ───────────────
@@ -134,7 +172,7 @@ async def test_b3_output_satisfies_expected_passes():
     )
     result = await run(state)
     assert result["review"]["status"] == "pass"
-    assert result["review"]["reasoning"]  # LLM must provide explanation
+    assert result["review"]["reasoning"]  # LLM must provide non-empty axis justifications
 
 
 # ── Branch 4: missing cost term in bridge code → fail, named flaw ─────────────
@@ -143,7 +181,8 @@ async def test_b3_output_satisfies_expected_passes():
 async def test_b4_missing_cost_term_fails_with_named_flaw():
     """Bridge code omits shipping (25 EUR) and resale fees from cout_total.
     Verdict looks plausible (BUY) but the reasoning path is flawed.
-    Judge must return fail AND name the specific cost omission.
+    Judge must produce at least one False axis AND name the cost omission in some axis
+    justification — the concatenated reasoning then contains a relevant keyword.
     """
     state = _make_state(
         sandbox_ok=True,
