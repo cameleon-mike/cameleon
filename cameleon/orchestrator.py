@@ -63,14 +63,31 @@ async def run_task(task: TaskSpec) -> Run:
             try:
                 state = await mod.run(state)
                 elapsed_ms = int((time.perf_counter() - start) * 1000)
+                output = _extract_output(name, state)
+                stage_status = (
+                    "needs_clarification"
+                    if output.get("status") == "needs_clarification"
+                    else "pass"
+                )
                 run.stages.append(
                     StageResult(
                         stage=name,
-                        status="pass",
+                        status=stage_status,
                         elapsed_ms=elapsed_ms,
-                        output=_extract_output(name, state),
+                        output=output,
+                        reasoning=output.get("reasoning", ""),
                     )
                 )
+                if stage_status == "needs_clarification":
+                    state["clarification"] = {
+                        "stage": name,
+                        "reasoning": output.get("reasoning", ""),
+                    }
+                    run.final_status = "needs_clarification"
+                    run.finished_at = datetime.now(timezone.utc)
+                    run.artifact = state["clarification"]
+                    await save_run(run)
+                    return run
             except Exception as exc:
                 elapsed_ms = int((time.perf_counter() - start) * 1000)
                 run.stages.append(

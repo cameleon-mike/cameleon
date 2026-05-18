@@ -53,12 +53,36 @@ def test_task_spec_empty_goal_is_valid():
 
 def test_task_spec_expected_default_is_none():
     t = TaskSpec(goal="foo")
-    assert t.expected is None  # D6 — inactive forward-compat field
+    assert t.expected is None  # D6 — active at L2 Review
+
+
+def test_task_spec_expected_accepts_string_and_dict():
+    t1 = TaskSpec(goal="foo", expected="verdict must be BUY or SKIP")
+    assert isinstance(t1.expected, str)
+    t2 = TaskSpec(goal="foo", expected={"verdict": "BUY"})
+    assert isinstance(t2.expected, dict)
 
 
 def test_stage_result_reasoning_default_is_empty():
     s = StageResult(stage="intake", status="pass")
-    assert s.reasoning == ""  # D8 — inactive forward-compat field
+    assert s.reasoning == ""  # D8 — active at L2 Review
+
+
+def test_stage_result_reasoning_roundtrips():
+    s = StageResult(stage="review", status="needs_clarification", reasoning="Goal is too vague to evaluate.")
+    restored = StageResult.model_validate_json(s.model_dump_json())
+    assert restored.reasoning == "Goal is too vague to evaluate."
+
+
+def test_run_final_status_needs_clarification_is_valid():
+    run = Run(task=TaskSpec(goal="foo"), final_status="needs_clarification")
+    assert run.final_status == "needs_clarification"  # D7/Correction-1: distinct from rejected
+
+
+def test_run_needs_clarification_roundtrips_json():
+    run = Run(task=TaskSpec(goal="foo"), final_status="needs_clarification")
+    restored = Run.model_validate_json(run.model_dump_json())
+    assert restored.final_status == "needs_clarification"
 
 
 def test_stage_result_schema_version_default_is_one():
@@ -73,5 +97,5 @@ def test_stage_result_ts_is_timezone_aware():
 
 
 def test_stage_result_needs_clarification_is_valid_status():
-    s = StageResult(stage="bridge", status="needs_clarification")  # D7 — declared, not yet emitted
+    s = StageResult(stage="bridge", status="needs_clarification")  # D7 — active at L2 Review
     assert s.status == "needs_clarification"

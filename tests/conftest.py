@@ -1,7 +1,7 @@
 import asyncio
 import os
 
-os.environ["DATABASE_PATH"] = "/workspaces/cameleon/test_cameleon.db"
+os.environ["DATABASE_PATH"] = f"/tmp/test_cameleon_{os.getpid()}.db"
 
 import pytest
 from cameleon.core.db import get_conn, init_db

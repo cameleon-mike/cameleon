@@ -30,19 +30,19 @@ class TaskSpec(BaseModel):
     tools_hint: list[str] = []
     output_schema_name: str | None = None
     budget: Budget = Field(default_factory=Budget)
-    expected: str | dict | None = None  # D6 — forward compat; inactive until L2 Review
+    expected: str | dict | None = None  # D6 — active at L2 Review; pivot of pertinence judgement
 
 
 class StageResult(BaseModel):
     stage: str
-    status: Literal["pass", "fail", "skip", "retry", "needs_clarification"]  # D7: needs_clarification declared, not yet emitted
+    status: Literal["pass", "fail", "skip", "retry", "needs_clarification"]  # D7: active at L2 Review
     output: dict[str, Any] = {}
     logs: list[str] = []
     cost_eur: float = 0.0
     elapsed_ms: int = 0
     ts: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))  # light win b — absolute UTC timestamp
     schema_version: int = 1             # light win c
-    reasoning: str = ""                 # D8 — forward compat; inactive until L2
+    reasoning: str = ""                 # D8 — active at L2 Review; filled by LLM pertinence judge
     error: str | None = None
 
 
@@ -52,7 +52,7 @@ class Run(BaseModel):
     started_at: datetime = Field(default_factory=datetime.utcnow)
     finished_at: datetime | None = None
     stages: list[StageResult] = []
-    final_status: Literal["pending", "running", "deployed", "failed", "rejected"] = "pending"
+    final_status: Literal["pending", "running", "deployed", "failed", "rejected", "needs_clarification"] = "pending"
     artifact: dict[str, Any] | None = None
 
 
